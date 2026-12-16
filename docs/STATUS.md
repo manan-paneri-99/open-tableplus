@@ -5,16 +5,17 @@
 ## Where things stand
 
 - **Repo:** https://github.com/manan-paneri-99/open-tableplus (public). The local folder is still named `apna-tableplus`; the product name is open-tableplus everywhere else.
-- **`main`** = v0.5 (PR #5 merged 22 November 2026), **not tagged yet**: tag `v0.5.0` only when the user says so. The latest release is **v0.4.0**, tagged on the PR #4 merge commit `ad4e41e`.
+- **`main`** = **v0.6.0**, the latest release (PR #7, 16 December 2026). Tag a release only when the user says so.
 - **Releases:**
+  - v0.6.0 (16 December 2026): grid deletes and updates no longer fail on tables with a boolean (or char(n), inet, SQLite blob) column; the SQL box writes on editable connections.
+  - v0.5.0 (22 November 2026): passwords in the OS keychain, and SQLite with full parity including editing.
   - v0.4.0 (22 November 2026): safe editing, opt-in per connection, with a row side panel.
   - v0.3.0: copy as TSV, streamed CSV export, server-side query history, environment labels, structure view.
   - v0.2.1: pooled sessions are reset with `DISCARD ALL`; README roadmap.
   - v0.2.0: tabs, and search/filters run on Enter.
   - v0.1.0: marked pre-release; it crashes on filters that match no rows.
-- **Open PR (branch `fix-edit-matching-sql-writes`):** grid deletes/updates failed on any table with a boolean (row matching compared `CAST AS TEXT`, not the grid's text), and the SQL box now writes on editable connections. Goes into v0.5.0 unless the user says otherwise.
-- **v0.5 is on `main`** (`docs/v0.5-plan.md`): passwords in the OS keychain, and SQLite with full parity including editing. SSH/TLS is deferred.
-- **Size:** app code (`*.go` excluding tests, plus `web/`) is **2,579 lines** at v0.5 (v0.4 was 2,133; v0.3.0 was 1,854). The user set no budget for v0.5: "keep the code lean". Tests are about 1,050 lines. Binaries grew by about 5 MB (11 → 16 MB on darwin/arm64), mostly SQLite's wasm runtime.
+- SSH/TLS is deferred (see the v0.5 plan).
+- **Size:** app code (`*.go` excluding tests, plus `web/`) is **2,594 lines** at v0.6.0, 2,579 at v0.5 (v0.4 was 2,133; v0.3.0 was 1,854). The user set no budget for v0.5: "keep the code lean". Tests are about 1,050 lines. Binaries grew by about 5 MB (11 → 16 MB on darwin/arm64), mostly SQLite's wasm runtime.
 
 ## How to work on it
 
