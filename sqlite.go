@@ -191,14 +191,14 @@ func (l lite) Rows(ctx context.Context, req RowsReq) (*Result, error) {
 	return res, err
 }
 
-func (l lite) RunSQL(ctx context.Context, sql string) (*Result, error) {
+func (l lite) RunSQL(ctx context.Context, sql string, write bool) (*Result, error) {
 	sql = strings.TrimRight(strings.TrimSpace(sql), "; \t\r\n")
 	if sql == "" {
 		return nil, userErr("nothing to run")
 	}
 	start := time.Now()
 	res := &Result{}
-	err := l.with(ctx, false, func(c *sqlite3.Conn) error {
+	err := l.with(ctx, write, func(c *sqlite3.Conn) error {
 		return liteQuery(c, sql, nil, sqlRowCap, res)
 	})
 	res.Tag = "OK"

@@ -50,13 +50,13 @@ scripts/release.sh v0.1.0   # all platforms → dist/, with SHA256SUMS
 
 Connections and query history are saved in `~/.config/open-tableplus/` (`connections.json`, `history.json`, both mode 0600). Passwords go in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service). If there's no usable keychain, as on a headless Linux box, the password stays in the 0600 file and the log says so. Leave the password blank to use `~/.pgpass`.
 
-Every Postgres query runs inside a `READ ONLY` transaction, so Postgres refuses writes. SQLite files are opened read-only, so SQLite refuses them. The SQL box runs one statement at a time. The one exception is grid editing (v0.4), below. For production databases you only browse, also connect with a read-only role.
+Every Postgres query runs inside a `READ ONLY` transaction, so Postgres refuses writes. SQLite files are opened read-only, so SQLite refuses them. The SQL box runs one statement at a time. The exception is a connection with editing turned on, below. For production databases you only browse, also connect with a read-only role.
 
 For a SQLite file, choose **SQLite** as the connection type and type the file's full path. The file must already exist. Its tables are under `main`. SQLite keeps no row estimates, so the sidebar shows no counts.
 
 ## Editing (v0.4)
 
-Editing is off for every connection until you tick **Allow editing** in its settings. The SQL box stays read-only either way.
+Editing is off for every connection until you tick **Allow editing** in its settings. With it on, the SQL box can write too: each statement runs in its own transaction and is committed, and on a connection labelled `prod` each run asks first.
 
 - It works on tables with a primary key. Views, and tables without one, stay read-only and say why.
 - Click a row to open it in the side panel: copy any field, type or paste new values, then **Save** (⌘/Ctrl+Enter) to stage them. **NULL** sets a field to NULL. Drag the panel's left edge to resize it; × or Esc closes it. **+ Row** adds a row, where untouched columns get their default. **Delete rows** marks the selected rows, and pressing it again restores them.

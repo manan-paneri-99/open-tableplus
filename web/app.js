@@ -555,7 +555,9 @@ function buildSqlPane(tab) {
   e.sql.value = tab.sql;
   e.run = h('button', { onclick: () => runSQL(tab) }, 'Run');
   e.cancel = h('button', { disabled: true, onclick: () => tab.inflight?.abort() }, 'Cancel');
-  e.status = h('div', { class: 'status', role: 'status' }, 'Read-only: every statement runs inside a READ ONLY transaction.');
+  e.status = h('div', { class: 'status', role: 'status' }, S.conns.find((c) => c.id === tab.conn)?.editable
+    ? 'Editing is on for this connection: each statement runs in its own transaction and is committed.'
+    : 'Read-only: every statement runs inside a READ ONLY transaction.');
   e.grid = h('div', { class: 'grid' });
   e.side = h('div', { class: 'side', hidden: true });
   e.hist = h('div', { class: 'history', hidden: true });
@@ -590,7 +592,8 @@ async function renderHistory(tab) {
 async function runSQL(tab) {
   const ta = tab.el.sql;
   const { sql, offset } = sqlText(tab);
-  if (!sql.trim()) return;
+  const conn = S.conns.find((c) => c.id === tab.conn);
+  if (!sql.trim() || (conn.editable && conn.env === 'prod' && !confirm(`"${conn.name}" is a PRODUCTION connection with editing on, so this statement can write.\n\nRun it?`))) return;
   tab.inflight?.abort();
   const ctl = tab.inflight = new AbortController();
   const started = Date.now();

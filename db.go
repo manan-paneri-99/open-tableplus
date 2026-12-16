@@ -34,12 +34,13 @@ const (
 var appName = "open-tableplus"
 
 // Engine is one database the API can browse: a Postgres pool (pg, here) or a
-// SQLite file (lite, in sqlite.go). Everything but Edit is read-only.
+// SQLite file (lite, in sqlite.go). Everything but Edit, and RunSQL on an
+// editable connection, is read-only.
 type Engine interface {
 	Databases(ctx context.Context) ([]string, error)
 	Tree(ctx context.Context) ([]Relation, error)
 	Rows(ctx context.Context, req RowsReq) (*Result, error)
-	RunSQL(ctx context.Context, sql string) (*Result, error)
+	RunSQL(ctx context.Context, sql string, write bool) (*Result, error)
 	Export(ctx context.Context, req ExportReq, begin func() io.Writer) error
 	Structure(ctx context.Context, schema, table string) (map[string]*Result, error)
 	Edit(ctx context.Context, req EditReq) error
@@ -267,10 +268,11 @@ func describe(ctx context.Context, pc *pgconn.PgConn, fds []pgconn.FieldDescript
 	return nil
 }
 
-// RunSQL runs one user statement read-only. SELECT-like statements go through
-// a cursor so only sqlRowCap+1 rows ever leave the server; anything a cursor
-// can't wrap (SHOW, EXPLAIN, a write that Postgres will refuse) runs directly.
-func (p pg) RunSQL(ctx context.Context, sql string) (*Result, error) {
+// RunSQL runs one user statement, read-only unless write (an editable
+// connection), which commits. SELECT-like statements go through a cursor so
+// only sqlRowCap+1 rows ever leave the server; anything a cursor can't wrap
+// (SHOW, EXPLAIN, a write) runs directly.
+func (p pg) RunSQL(ctx context.Context, sql string, write bool) (*Result, error) {
 	sql = strings.TrimRight(strings.TrimSpace(sql), "; \t\r\n")
 	if sql == "" {
 		return nil, userErr("nothing to run")
@@ -278,13 +280,17 @@ func (p pg) RunSQL(ctx context.Context, sql string) (*Result, error) {
 	const prefix = "DECLARE open_cur NO SCROLL CURSOR FOR "
 	start := time.Now()
 	res := &Result{}
+	mode := pgx.ReadOnly
+	if write {
+		mode = pgx.ReadWrite
+	}
 	direct := false
-	err := readOnly(ctx, p.pool, func(pc *pgconn.PgConn) error {
+	err := inTx(ctx, p.pool, mode, func(pc *pgconn.PgConn) error {
 		if _, err := pc.ExecParams(ctx, prefix+sql, nil, nil, nil, nil).Close(); err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) && (pe.Code == "42601" || pe.Code == "0A000") {
 				direct = true // not cursor-able, or a syntax error: the direct run reports it accurately
-				return nil
+				return err    // so this aborted transaction rolls back, never commits
 			}
 			if pe != nil && pe.Position > int32(len(prefix)) {
 				pe.Position -= int32(len(prefix))
@@ -298,8 +304,8 @@ func (p pg) RunSQL(ctx context.Context, sql string) (*Result, error) {
 		res.Tag = fmt.Sprintf("SELECT %d", len(res.Rows))
 		return describe(ctx, pc, fds, res)
 	})
-	if err == nil && direct {
-		err = readOnly(ctx, p.pool, func(pc *pgconn.PgConn) error {
+	if direct {
+		err = inTx(ctx, p.pool, mode, func(pc *pgconn.PgConn) error {
 			fds, err := run(ctx, pc, sql, nil, sqlRowCap, res)
 			if err != nil || len(fds) == 0 {
 				return err
@@ -371,12 +377,15 @@ type RowsReq struct {
 
 var compareOps = map[string]bool{"=": true, "!=": true, "<": true, "<=": true, ">": true, ">=": true}
 
-// dialect is all that differs in the SQL we build for each engine.
-type dialect struct{ param, ilike string }
+// dialect is all that differs in the SQL we build for each engine. text
+// turns a column into the text the grid shows: Postgres's output function
+// (concat uses it; CAST AS TEXT doesn't for boolean, char(n) or inet), and
+// SQLite's blobs as \x hex.
+type dialect struct{ param, ilike, text string }
 
 var (
-	pgSQL   = dialect{"$", "ILIKE"}
-	liteSQL = dialect{"?", "LIKE"} // SQLite's LIKE ignores ASCII case
+	pgSQL   = dialect{"$", "ILIKE", "concat(%s)"}
+	liteSQL = dialect{"?", "LIKE", `CASE WHEN typeof(%[1]s) = 'blob' THEN '\x' || lower(hex(%[1]s)) ELSE CAST(%[1]s AS TEXT) END`} // SQLite's LIKE ignores ASCII case
 )
 
 // tableQuery builds the SELECT for a Postgres table view.
@@ -670,8 +679,10 @@ func applyChanges(d dialect, req EditReq, cols []Column, exec func(sql string, a
 			if pk[name] { // compared as its own type, so the primary key index is used
 				keys++
 				where = append(where, ident(name)+" = "+arg(v))
-			} else { // compared as text, which works for every type, json included
-				where = append(where, "CAST("+ident(name)+" AS TEXT) IS NOT DISTINCT FROM "+arg(v))
+			} else if v == nil {
+				where = append(where, ident(name)+" IS NULL")
+			} else { // compared as the text the grid showed, which works for every type, json included
+				where = append(where, fmt.Sprintf(d.text, ident(name))+" = "+arg(v))
 			}
 		}
 		var sql string

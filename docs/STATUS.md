@@ -1,6 +1,6 @@
 # Status and handoff
 
-**Last updated:** 22 November 2026. Update this file whenever a release ships or a decision changes.
+**Last updated:** 16 December 2026. Update this file whenever a release ships or a decision changes.
 
 ## Where things stand
 
@@ -12,6 +12,7 @@
   - v0.2.1: pooled sessions are reset with `DISCARD ALL`; README roadmap.
   - v0.2.0: tabs, and search/filters run on Enter.
   - v0.1.0: marked pre-release; it crashes on filters that match no rows.
+- **Open PR (branch `fix-edit-matching-sql-writes`):** grid deletes/updates failed on any table with a boolean (row matching compared `CAST AS TEXT`, not the grid's text), and the SQL box now writes on editable connections. Goes into v0.5.0 unless the user says otherwise.
 - **v0.5 is on `main`** (`docs/v0.5-plan.md`): passwords in the OS keychain, and SQLite with full parity including editing. SSH/TLS is deferred.
 - **Size:** app code (`*.go` excluding tests, plus `web/`) is **2,579 lines** at v0.5 (v0.4 was 2,133; v0.3.0 was 1,854). The user set no budget for v0.5: "keep the code lean". Tests are about 1,050 lines. Binaries grew by about 5 MB (11 → 16 MB on darwin/arm64), mostly SQLite's wasm runtime.
 
@@ -40,7 +41,8 @@ See `CLAUDE.md` for commands and conventions. The release flow:
 | SQLite through `ncruces/go-sqlite3`'s direct API, not `database/sql` | Exact text for every value. `modernc.org/sqlite` turns DATE/DATETIME/TIMESTAMP text into `time.Time` and can't be told not to |
 | SQLite: a new read-only connection (`SQLITE_OPEN_READONLY`) per request, inside `BEGIN … ROLLBACK`; only `Edit` opens read-write; a statement with anything after it is refused | SQLite enforces read-only, as Postgres does. Nothing carries over between requests |
 | Passwords in the OS keychain (`go-keyring`, service `open-tableplus`, account = connection ID); if the keychain fails, the password stays in the 0600 file with a logged warning | User feedback, 26 October 2026. On macOS it writes through `security -i` on stdin, so not in `ps`, and the item belongs to `/usr/bin/security`, so unsigned rebuilds don't prompt. Whether to refuse on Linux without a Secret Service is deferred (user, 22 November 2026) |
-| Edits use untyped parameters, and match rows on the primary key plus the original text of the checked columns | Postgres infers each value's type from its column and rejects unknown columns, so no type code. Comparing as text works for every type (json has no `=`), and exactly one row must change, or the whole apply rolls back |
+| Edits use untyped parameters, and match rows on the primary key plus the original text of the checked columns, as the grid showed it (`dialect.text`: Postgres's output function via `concat`, SQLite blobs as `\x` hex) | Postgres infers each value's type from its column and rejects unknown columns, so no type code. Comparing as text works for every type (json has no `=`), and exactly one row must change, or the whole apply rolls back. `CAST AS TEXT` isn't the grid's text for boolean (`true` vs `t`), char(n) or inet, which made every delete on a table with a boolean fail (fixed 16 December 2026) |
+| On an editable connection the SQL box writes: each statement in its own READ WRITE transaction, committed; `prod` asks before each run (user, 16 December 2026) | The user wanted UPDATE/DELETE from the SQL box once editing is on. "Allow editing" now means full write access, DDL included |
 | Roadmap order: v0.3 get data out, v0.4 safe editing, v0.5 keychain + SQLite, then SSH/TLS | The user chose editing before SSH, then SQLite and the keychain before SSH (22 November 2026) |
 | Binaries are unsigned for now | Signing needs paid Apple/Windows certificates; the README documents the first-launch workaround |
 
@@ -57,6 +59,7 @@ See `CLAUDE.md` for commands and conventions. The release flow:
 
 ## Known issues and gotchas
 
+- Connection poolers that reject unknown startup parameters (PgBouncer; e.g. PlanetScale's port 6432) fail with "unsupported startup parameter: statement_timeout": we send `statement_timeout`, `idle_in_transaction_session_timeout` and `default_transaction_read_only` at startup. Use the direct port (5432) for now.
 - Tables without a primary key page in no guaranteed order unless you sort by a column.
 - Quick search uses `::text ILIKE` on every column, so it scans the table; the 30s timeout bounds it.
 - Export: if the browser stops reading for over 60s, `idle_in_transaction_session_timeout` ends the transaction and the download fails. That's correct behaviour, just worth knowing.

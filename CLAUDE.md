@@ -39,7 +39,7 @@ For browser checks, run a separate instance so the user's own server on 7777 isn
 
 ## Conventions
 
-- Read-only must stay enforced by the database, never by parsing SQL: Postgres `READ ONLY` transactions, SQLite files opened `SQLITE_OPEN_READONLY`. The only exception is each engine's `Edit` (v0.4): a read-write transaction, only for `editable` connections, running statements `applyChanges` builds. User SQL goes through `pgconn.ExecParams` (Postgres) or a single `Prepare` whose tail must be empty (SQLite), so multi-statement strings are rejected.
+- Read-only must stay enforced by the database, never by parsing SQL: Postgres `READ ONLY` transactions, SQLite files opened `SQLITE_OPEN_READONLY`. The only exceptions, both only for `editable` connections, are each engine's `Edit` (v0.4: a read-write transaction running statements `applyChanges` builds) and the SQL box (`RunSQL` with `write`, which commits). User SQL goes through `pgconn.ExecParams` (Postgres) or a single `Prepare` whose tail must be empty (SQLite), so multi-statement strings are rejected.
 - Tests use `keyring.MockInit()`; never let a test reach the real keychain.
 - Values stay as the database's own text or null end to end; there's no Go type mapping. SQLite blobs show as `\x` hex.
 - In the UI, build DOM with the `h()` helper (it inserts text nodes) and never use `innerHTML` with data.
