@@ -80,7 +80,8 @@ func (a *App) routes() http.Handler {
 		if err := readJSON(r, &req); err != nil {
 			return nil, err
 		}
-		res, err := e.RunSQL(ctx, req.SQL)
+		c, _ := a.store.Get(r.PathValue("id"))
+		res, err := e.RunSQL(ctx, req.SQL, c.Editable)
 		if sql := strings.TrimSpace(req.SQL); sql != "" && r.Context().Err() == nil { // cancelled runs aren't history
 			e := HistoryEntry{SQL: sql, At: time.Now().UnixMilli(), OK: err == nil, Info: "error"}
 			var pe *pgconn.PgError

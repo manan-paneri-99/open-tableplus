@@ -50,13 +50,13 @@ scripts/release.sh v0.1.0   # all platforms → dist/, with SHA256SUMS
 
 Connections and query history are saved in `~/.config/open-tableplus/` (`connections.json`, `history.json`, both mode 0600). Passwords go in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service). If there's no usable keychain, as on a headless Linux box, the password stays in the 0600 file and the log says so. Leave the password blank to use `~/.pgpass`.
 
-Every Postgres query runs inside a `READ ONLY` transaction, so Postgres refuses writes. SQLite files are opened read-only, so SQLite refuses them. The SQL box runs one statement at a time. The one exception is grid editing (v0.4), below. For production databases you only browse, also connect with a read-only role.
+Every Postgres query runs inside a `READ ONLY` transaction, so Postgres refuses writes. SQLite files are opened read-only, so SQLite refuses them. The SQL box runs one statement at a time. The exception is a connection with editing turned on, below. For production databases you only browse, also connect with a read-only role.
 
 For a SQLite file, choose **SQLite** as the connection type and type the file's full path. The file must already exist. Its tables are under `main`. SQLite keeps no row estimates, so the sidebar shows no counts.
 
 ## Editing (v0.4)
 
-Editing is off for every connection until you tick **Allow editing** in its settings. The SQL box stays read-only either way.
+Editing is off for every connection until you tick **Allow editing** in its settings. With it on, the SQL box can write too: each statement runs in its own transaction and is committed, and on a connection labelled `prod` each run asks first.
 
 - It works on tables with a primary key. Views, and tables without one, stay read-only and say why.
 - Click a row to open it in the side panel: copy any field, type or paste new values, then **Save** (⌘/Ctrl+Enter) to stage them. **NULL** sets a field to NULL. Drag the panel's left edge to resize it; × or Esc closes it. **+ Row** adds a row, where untouched columns get their default. **Delete rows** marks the selected rows, and pressing it again restores them.
@@ -85,7 +85,7 @@ Docs:
 
 ## Roadmap
 
-Read-only and reliable first, then writes, then reach. App code (excluding tests) is kept small: about 2,100 lines at v0.4, about 2,600 at v0.5. Each release ends with an audit that removes code that isn't earning its place.
+Read-only and reliable first, then writes, then reach. App code (excluding tests) is kept small: about 2,100 lines at v0.4, about 2,600 at v0.5 and v0.6. Each release ends with an audit that removes code that isn't earning its place.
 
 **Shipped**
 - **v0.1:** browse and search Postgres, multiple connections and databases, a read-only SQL box with cancel, and a single binary for macOS, Windows and Linux.
@@ -104,10 +104,10 @@ Read-only and reliable first, then writes, then reach. App code (excluding tests
   - Apply in one transaction with conflict detection.
   - Extra confirmation on `prod`.
 
-**Merged, not yet released**
 - **v0.5: Keychain and SQLite.**
   - Passwords saved in the OS keychain instead of `connections.json`.
   - SQLite files: everything Postgres connections can do, editing included.
+- **v0.6:** with editing on, the SQL box can write; grid deletes and updates no longer fail on boolean columns.
 
 **Next**
 - **Reach real servers.**

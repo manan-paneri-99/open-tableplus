@@ -709,6 +709,7 @@ func TestHistory(t *testing.T) {
 func TestEdit(t *testing.T) {
 	e := setup(t)
 	psql(t, "fixture_b", `TRUNCATE public.notes; INSERT INTO public.notes VALUES (1, 'a', 1, true), (2, 'b', 2, false), (3, 'c', 3, NULL)`)
+	psql(t, "fixture_b", `DROP TABLE IF EXISTS public.typed; CREATE TABLE public.typed (id int PRIMARY KEY, c char(5), ip inet); INSERT INTO public.typed VALUES (1, 'ab', '1.2.3.4')`)
 	notes := func() string {
 		return psql(t, "fixture_b", `SELECT string_agg(concat_ws('|', id, coalesce(body, 'NULL'), coalesce(n::text, 'NULL'), coalesce(done::text, 'NULL'), at::date), ' ' ORDER BY id) FROM public.notes`)
 	}
@@ -731,15 +732,10 @@ func TestEdit(t *testing.T) {
 	if !c.Editable {
 		t.Fatal("editable not saved")
 	}
-	// The SQL box stays read-only.
-	if status, _, _ := e.sql("DELETE FROM public.logs"); status == 200 {
-		t.Error("SQL box wrote with editing on")
-	}
-
 	// Update (only the chosen row and column), insert with defaults, delete; NULL, '', 0 and false stay distinct.
 	status, b := edit("notes",
 		Change{Op: "update", Key: map[string]*string{"id": s("1"), "body": s("a")}, Set: map[string]*string{"body": s(""), "n": s("0")}},
-		Change{Op: "update", Key: map[string]*string{"id": s("2"), "done": s("false")}, Set: map[string]*string{"body": nil}},
+		Change{Op: "update", Key: map[string]*string{"id": s("2"), "done": s("f")}, Set: map[string]*string{"body": nil}},
 		Change{Op: "insert", Set: map[string]*string{"id": s("4"), "done": s("false")}},
 		Change{Op: "delete", Key: map[string]*string{"id": s("3"), "body": s("c"), "n": s("3"), "done": nil}},
 	)
@@ -790,6 +786,37 @@ func TestEdit(t *testing.T) {
 	if psql(t, "fixture_b", `SELECT count(*) FROM public.notes`) != "3" {
 		t.Errorf("refused edits changed rows: %s", notes())
 	}
+
+	// A row matches on every value as the grid shows it: boolean, char(n), inet,
+	// bytea, jsonb, numeric and timestamptz included.
+	full := func(r Result) map[string]*string {
+		key := map[string]*string{}
+		for i, c := range r.Columns {
+			key[c.Name] = r.Rows[0][i]
+		}
+		return key
+	}
+	for _, tc := range []struct{ db, schema, table, op string }{
+		{"fixture_b", "public", "notes", "delete"}, {"fixture_b", "public", "typed", "delete"}, {"fixture_a", "app", "users", "update"},
+	} {
+		r := e.rows(tc.db, RowsReq{Schema: tc.schema, Table: tc.table, Sort: "id"})
+		ch := Change{Op: tc.op, Key: full(r)}
+		if tc.op == "update" {
+			ch.Set = map[string]*string{"big": cell(r, 0, "big")} // unchanged, so the fixture stays as it is
+		}
+		if status, b, err := e.call(context.Background(), "POST", "/api/c/"+e.conn+"/"+tc.db+"/edit", EditReq{Schema: tc.schema, Table: tc.table, Changes: []Change{ch}}); err != nil || status != 200 {
+			t.Errorf("%s %s by its loaded values: %d %s", tc.op, tc.table, status, b)
+		}
+	}
+
+	// With editing on, the SQL box writes and commits.
+	if status, res, ae := e.sql("UPDATE public.logs SET level = level"); status != 200 || res.Tag != "UPDATE 4" {
+		t.Errorf("SQL box with editing on: %d %+v %+v", status, res, ae)
+	}
+	if status, _, ae := e.sql("CREATE TABLE public.sql_box_write (id int)"); status != 200 || psql(t, "fixture_a", "SELECT to_regclass('public.sql_box_write') IS NOT NULL") != "t" {
+		t.Errorf("SQL box write not committed: %d %+v", status, ae)
+	}
+	psql(t, "fixture_a", "DROP TABLE public.sql_box_write")
 }
 
 func TestKeychain(t *testing.T) {
@@ -1004,9 +1031,6 @@ func TestSQLiteEdit(t *testing.T) {
 		t.Fatalf("edit without opt-in: %d %s", status, b)
 	}
 	e.must("PUT", "/api/conns", Conn{ID: e.conn, Name: "lite", Engine: "sqlite", Path: path, Editable: true}, nil)
-	if status, _, _ := e.sql("DELETE FROM logs"); status == 200 {
-		t.Error("SQL tab wrote with editing on")
-	}
 
 	// Update, insert and delete; NULL, '' and 0 stay distinct and take the column's type.
 	status, b := edit("users",
@@ -1046,5 +1070,20 @@ func TestSQLiteEdit(t *testing.T) {
 	}
 	if status, b := edit("users", Change{Op: "update", Key: map[string]*string{"id": s("1")}, Set: map[string]*string{"nope": s("9")}}); status != 422 {
 		t.Errorf("unknown column: %d %s", status, b)
+	}
+
+	// A row matches on every value as the grid shows it, blobs (as \x hex) included.
+	r := e.rows("main", RowsReq{Schema: "main", Table: "users", Filters: []Filter{{"id", "=", "4"}}})
+	key := map[string]*string{}
+	for i, c := range r.Columns {
+		key[c.Name] = r.Rows[0][i]
+	}
+	if status, b := edit("users", Change{Op: "delete", Key: key}); status != 200 || strings.Contains(users(), "4|") {
+		t.Errorf("delete by loaded values: %d %s %s", status, b, users())
+	}
+
+	// With editing on, the SQL tab writes and commits.
+	if status, _, ae := e.sql("DELETE FROM logs"); status != 200 || liteVal(t, path, "SELECT count(*) FROM logs") != "0" {
+		t.Errorf("SQL tab with editing on: %d %+v", status, ae)
 	}
 }
